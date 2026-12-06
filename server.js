@@ -340,7 +340,7 @@ app.post('/api/analysis/ai-decision', (req, res) => {
 // ========================================
 
 app.get('/api/stats/:accountID', (req, res) => {
-    const { accountID } = req.body;
+    const { accountID } = req.params;
 
     const user = mockDatabase.users[accountID];
     if (!user) {

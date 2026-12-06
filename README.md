@@ -1,682 +1,185 @@
-# 🚀 CHECKMATES OFFLINE - Trust-Based Offline Payment System
+# OffPay AI (CheckMates Offline)
 
-**Professional Digital Payment Platform for Disasters, Rural Areas & Emergency Situations**
+A browser-based prototype of an offline payment flow: users record "promise tokens" while disconnected, a rule-based risk check approves or blocks each payment, and pending tokens are marked as settled during a simulated bank sync.
 
----
+![HTML5](https://img.shields.io/badge/HTML5-E34F26?style=flat-square&logo=html5&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
+![Node.js](https://img.shields.io/badge/Node.js-339933?style=flat-square&logo=nodedotjs&logoColor=white)
+![Express](https://img.shields.io/badge/Express-000000?style=flat-square&logo=express&logoColor=white)
 
-## 📋 Table of Contents
+## Overview
 
-1. [Project Overview](#project-overview)
-2. [Key Features](#key-features)
-3. [Technology Stack](#technology-stack)
-4. [Installation & Setup](#installation--setup)
-5. [How to Use](#how-to-use)
-6. [System Architecture](#system-architecture)
-7. [Trust Score System](#trust-score-system)
-8. [AI Decision Engine](#ai-decision-engine)
-9. [Promise Token System](#promise-token-system)
-10. [Demo Credentials](#demo-credentials)
-11. [File Structure](#file-structure)
+OffPay AI explores how digital payments could keep working when connectivity drops, such as during disasters or in rural areas with patchy networks. Instead of moving money in real time, the sender creates a signed-looking IOU (a promise token) that is stored on the device and settled later, once the device is back online.
 
----
+This is a front-end prototype. Accounts, transactions and trust scores live in the browser's `localStorage`. An optional Express server provides an in-memory mock API, and only emergency-mode payments call it from the UI. No real money moves and no bank is contacted.
 
+## Problem
 
-## 📱 Project Overview
+Card and UPI payments assume a live connection to a bank. When the network fails, people fall back to cash or informal credit with no record. The project asks: can a device record a payment intent offline, apply some risk limits locally, and reconcile it later?
 
-**CHECKMATES OFFLINE** is a revolutionary offline payment system designed for situations where internet connectivity is unreliable or unavailable. It combines AI-assisted trust verification with trust-based scoring to enable secure peer-to-peer transactions without real-time bank connectivity.
+## Features
 
-### Core Vision
-- **Offline First**: Transactions work without internet
-- **Ethical AI**: Transparent, explainable decisions every step
-- **Trust-Based**: Dynamic trust scoring instead of rigid rules
-- **Disaster Ready**: Built for emergencies and rural areas
-- **Bank Settlement**: Promise tokens sync when online
+Implemented in the UI:
 
----
+- **Account sign-up and login** with an Account ID and a 4 to 6 digit PIN, stored in `localStorage` (prototype only, PINs are kept in plain text).
+- **Trust score dashboard** with a circular meter, a Green / Yellow / Red zone (85+ / 50 to 84 / below 50), star rating and device profile (device ID and age).
+- **Payment page** with Normal, Emergency and Lend modes, a live risk panel, a PIN-format check and a confirmation step.
+- **Promise tokens**: each payment gets an ID (`PRO-<time>-<random>`), a device "signature", a timestamp and a 30-day expiry. The signature is a Base64 string of device ID plus time, not a cryptographic signature.
+- **Transaction history** with status and zone filters, digital receipts (print or download) and statistics.
+- **Sync** that marks pending tokens as synced after an animated multi-step progress bar, and marks tokens past their expiry as expired.
+- **Trusted people list** for quick reuse of frequent receivers.
+- **Points and stars**: points are added per payment and per sync; stars are derived from transaction count, volume and trust score.
 
-## ✨ Key Features
+Simulated or partial:
 
-### 🔐 Authentication System
-- **Secure Login/Registration** with PIN protection
-- **PIN Strength Indicator** (4-6 digits)
-- **Device Fingerprinting** for trust tracking
-- **Session Management** with local storage
+- **Device monitor** on the dashboard: the fingerprint scan is a timer with a random 90 percent success rate, the location check always succeeds after a delay, and the PIN check compares against the logged-in user's PIN. Each success raises the trust score.
+- **Split payment** collects names and amounts in the UI but is not used when the payment is processed.
+- **Lend mode** is a label on the transaction; there is no repayment tracking yet.
+- **Emergency mode** posts to `http://localhost:3000/api/transactions/emergency`. If the server is not running, or the account exists only in the browser, the payment is saved locally as `offline_pending`.
 
-### 📊 Dynamic Trust Score System
-- **Real-Time Calculation** based on user behavior
-- **Zone-Based Limits**: Green (70+), Yellow (40-69), Red (<40)
-- **Automatic Adjustments**:
-  - +5 points per successful sync
-  - +3 points for clean fraud history
-  - -5 points for frequent retries
-  - -10 points for new device
-  - -8 points for unusual amounts
+### How the "AI" risk check works
 
-### 🤖 Ethical AI Decision Engine
-- **Multi-Factor Analysis**:
-  - Trust score evaluation
-  - Amount & frequency validation
-  - Device trust status
-  - Transaction pattern analysis
-  - Suspicious activity detection
-  - Receiver verification
-  
+The risk check is a hand-written rule set in `static/js/ai.js` (`makeAIDecision`), not a trained model. It starts at 85 percent "confidence" and adjusts it with fixed rules:
 
-- **Decision Types**:
-  - ✓ **ALLOW**: Direct approval
-  - ⚠️ **REQUIRE_CONFIRMATION**: User confirms with PIN
-  - 🔍 **REVIEW**: Manual review needed
-  - 🚫 **BLOCK**: Transaction rejected
+| Rule | Effect |
+|------|--------|
+| Amount of 10,000 or more | Yellow zone, confirmation required |
+| Amount of 50,000 or more | Decision becomes WARN |
+| Trust score below 50 and amount above 5,000 | BLOCK |
+| PIN not 4 to 6 digits | BLOCK |
+| Trust score 85 or more | Small confidence boost |
 
-- **AI Explainability**:
-  - Clear reason for every decision
-  - Positive & risk factors displayed
-  - Confidence percentage shown
-  - Recommendations provided
+The server's `/api/analysis/ai-decision` endpoint uses a different rule: BLOCK if the amount is more than `trustScore x 1000`, REQUIRE_CONFIRMATION if it is more than `trustScore x 500`.
 
-### 💸 Payment Modes
-- **Normal Mode**: Standard processing, full security checks
-- **🚨 Emergency Mode**: Higher limits (up to ₹100k), post-sync verification
-- **💳 Lend Mode**: Peer-to-peer lending with repayment tracking
+Trust score changes are also rule-based: new accounts start at 35, a payment sync adds 2 (3 in emergency mode), a successful fingerprint scan adds 5, and a PIN check adds 3. On login, accounts older than 7 days, with more than 5 transactions, or used on more than one device get a random score between 85 and 94.
 
-### 🎫 Promise Token System
-- **Unique Generation**: Each transaction gets unique ID
-- **Device Signature**: Cryptographic device verification
-- **Timestamp**: Precise transaction timing
-- **Auto-Expiry**: 30-day validity window
-- **Anti-Double-Spending**: Prevents duplicate claims
+## How it works
 
-### 📜 Transaction History & Sync
-- **Offline Storage**: All transactions saved locally
-- **Animated Sync Process**: Visual feedback on sync
-- **Multi-Step Verification**: Fraud checks during sync
-- **Digital Receipts**: Detailed transaction proof
-- **Filter & Search**: Find transactions easily
-- **Statistics Dashboard**: Visual transaction analytics
-
-### 🎯 Smart Features
-- **Trusted People List**: Quick access to frequent receivers
-- **Split Payment**: Divide amounts among friends
-- **Frequent Retry Detection**: Flags suspicious patterns
-- **Location-Based Trust**: Adjusts limits based on patterns
-- **Disaster Mode**: Simplified UI for emergencies
-- **New Device Detection**: Alerts for unknown devices
-
-### 🛡️ Security & Safety
-- **Offline Encryption**: Transactions secured locally
-- **Anti-Fraud Checks**: Multiple fraud detection layers
-- **Double Spending Prevention**: Unique token system
-- **Device Trust**: Progressive trust building
-- **PIN Protection**: User verification at every step
-
----
-
-## 🏗️ Technology Stack
-
-### Frontend
-- **HTML5**: Semantic markup
-- **CSS3**: Premium dark theme with gradients & animations
-- **Vanilla JavaScript**: No external dependencies for core logic
-- **LocalStorage**: Persistent client-side data storage
-- **SessionStorage**: Temporary user session management
-
-### Backend (Optional Expansion)
-- **Node.js**: Runtime environment
-- **Express.js**: REST API framework
-- **CORS**: Cross-origin resource handling
-- **Body-Parser**: JSON request parsing
-
-### Deployment Ready
-- Standalone HTML/CSS/JS for immediate use
-- Optional Node.js backend for real banking integration
-- Scalable to PostgreSQL, MongoDB, blockchain
-
----
-
-## 🚀 Installation & Setup
-
-### Quick Start (Standalone - No Server Needed)
-
-1. **Download/Clone the Project**
-   ```bash
-   git clone https://github.com/CheckMates/offpay-ai.git
-   cd offpay-ai
-   ```
-
-2. **Open in Browser**
-   - Simply double-click `index.html`
-   - Or use a local web server:
-   ```bash
-   # Using Python 3
-   python -m http.server 8000
-   
-   # Using Python 2
-   python -m SimpleHTTPServer 8000
-   
-   # Using Node.js http-server
-   npx http-server
-   ```
-
-3. **Access Application**
-   - Open: `http://localhost:8000`
-
-### With Node.js Backend
-
-1. **Install Dependencies**
-   ```bash
-   npm install
-   ```
-
-2. **Start Server**
-   ```bash
-   npm start
-   ```
-
-3. **Access Application**
-   - Open: `http://localhost:3000`
-
-### Docker Setup (Optional)
-
-```dockerfile
-FROM node:16-alpine
-WORKDIR /app
-COPY package.json .
-RUN npm install
-COPY . .
-EXPOSE 3000
-CMD ["npm", "start"]
+```mermaid
+flowchart LR
+    U[User] --> P[Payment page]
+    P --> R["Rule-based risk check (ai.js)"]
+    R -->|BLOCK| X[Alert shown]
+    R -->|ALLOW / WARN| T[Promise token]
+    T --> LS[(localStorage)]
+    T -->|Emergency mode only| API["Express mock API (server.js)"]
+    LS --> H[History page]
+    H --> S[Simulated sync]
+    S --> LS
 ```
 
----
+## Tech stack
 
-## 📖 How to Use
+| Layer | Technology |
+|-------|------------|
+| Front end | HTML, CSS, vanilla JavaScript (no framework, no build step) |
+| Storage | Browser `localStorage` and `sessionStorage` |
+| Optional server | Node.js, Express 4, `cors`, `body-parser` |
+| Hosting config | `vercel.json` (static routes for `/`, `/dashboard`, `/payment`, `/history`) |
 
-### 1️⃣ First Time Setup
+## Getting started
 
-**Create Account**
-- Go to "Create Account" tab
-- Enter your name, Account ID, PIN
-- Watch PIN strength indicator change color
-- Account created with trust score of 75
+### Prerequisites
 
-**Login**
-- Enter Account ID
-- Enter your PIN
-- Success: "CHECKMATES OFFLINE initialized • Offline Mode Active"
+- A modern browser
+- Node.js 18 or later (only for the optional server and the test script, which uses the built-in `fetch`)
 
-### 2️⃣ Dashboard Navigation
+### Option 1: front end only
 
-**Key Information**
-- **Trust Score Circle**: Visual trust level (0-100)
-- **Zone Indicator**: Green/Yellow/Red risk status
-- **AI Monitor**: Real-time system status
-- **Quick Actions**: 4-button quick access
-- **Device Profile**: Device trust information
+Open `index.html` in a browser, or serve the folder with any static server (for example VS Code Live Server). Create an account on the sign-up tab, then log in. Emergency-mode payments will fall back to offline storage because no API is running.
 
-**Zone Meanings**
-- 🟢 **Green (70-100)**: High trust, full limits available
-- 🟡 **Yellow (40-69)**: Medium trust, moderate limits
-- 🔴 **Red (0-39)**: Low trust, restricted limits
+### Option 2: with the Express server
 
-### 3️⃣ Making a Payment
-
-**Normal Payment Flow**
-1. Click "Make Payment" button
-2. Fill in sender/receiver details
-3. Enter amount (₹)
-4. Select payment mode
-5. Enter PIN
-6. Review AI analysis
-7. Click "Process Payment"
-8. Promise Token generated
-9. Share token with receiver
-10. Sync when online
-
-**Emergency Payment**
-1. Use when normal mode blocked
-2. Higher limits enabled
-3. Post-sync verification required
-4. Both sender PINs may be needed
-
-### 4️⃣ Transaction History
-
-**View History**
-- See all transactions with status
-- Filter by status (Pending/Synced/Expired)
-- Filter by zone (Green/Yellow/Red)
-- Search by Promise ID or name
-
-**View Receipt**
-- Click any transaction
-- Digital receipt shows all details
-- Print or download as needed
-
-**Sync Process**
-- Click "Start Sync Now"
-- Watch 3-step verification process
-- Trust score updates automatically
-- Pending transactions become synced
-
----
-
-## 🏛️ System Architecture
-
-### Data Flow
-
-```
-User Input
-    ↓
-Form Validation
-    ↓
-AI Analysis
-    (Trust Score, Patterns, Device, Fraud Check)
-    ↓
-Decision Engine
-    (ALLOW / REQUIRE_CONFIRMATION / REVIEW / BLOCK)
-    ↓
-Promise Token Generation
-    ↓
-LocalStorage Save
-    ↓
-User Confirmation/Sharing
-    ↓
-Sync on Online (Optional Backend)
-    ↓
-Final Settlement
+```bash
+npm install
+npm start          # runs node server.js on http://localhost:3000
 ```
 
-### Component Architecture
+The port can be changed with the `PORT` environment variable, but the front end and the test script call port 3000 directly. No other environment variables are used, so there is no `.env` file.
 
-```
-┌─────────────────────────────────────┐
-│      Frontend (HTML/CSS/JS)         │
-├─────────────────────────────────────┤
-│  Pages:                             │
-│  • Login/Registration               │
-│  • Dashboard                        │
-│  • Payment                          │
-│  • History & Sync                   │
-├─────────────────────────────────────┤
-│  Systems:                           │
-│  • Authentication                   │
-│  • Trust Scoring                    │
-│  • AI Decision Engine               │
-│  • Promise Token Management         │
-│  • Local Data Storage               │
-├─────────────────────────────────────┤
-│  Backend (Optional - Node.js)       │
-│  • REST API                         │
-│  • Data Persistence                 │
-│  • Sync Processing                  │
-│  • Bank Integration                 │
-└─────────────────────────────────────┘
-```
+Open `http://localhost:3000`. The server serves the same HTML pages plus the mock API.
 
----
+**Demo account:** `ACC001` / PIN `1234` exists only in the server's in-memory data. The login page checks `localStorage`, so in the browser you need to create your own account.
 
-## 📊 Trust Score System
+## API reference
 
-### Base Score: 75/100
+All data is held in memory and resets when the server restarts.
 
-### Calculation Factors
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| POST | `/api/auth/register` | Create a user (`name`, `accountID`, `pin`) |
+| POST | `/api/auth/login` | Check `accountID` and `pin` |
+| GET | `/api/transactions/:accountID` | List a user's transactions |
+| POST | `/api/transactions/create` | Record a promise token |
+| POST | `/api/transactions/emergency` | Record an emergency token (limit 100,000) |
+| POST | `/api/transactions/sync` | Mark pending tokens as synced, add 5 to trust score |
+| POST | `/api/analysis/trust` | Return trust score and LOW / MEDIUM / HIGH risk |
+| POST | `/api/analysis/ai-decision` | Rule-based ALLOW / REQUIRE_CONFIRMATION / BLOCK |
+| GET | `/api/stats/:accountID` | Totals, synced and pending counts |
 
-| Factor | Adjustment | Rule |
-|--------|-----------|------|
-| Successful Transaction | +5 | Each synced transaction |
-| Clean Fraud History | +3 | No fraud incidents |
-| Frequent Retries | -5 | More than 2 retries/day |
-| New Device | -10 | Unknown device fingerprint |
-| Unusual Amount | -8 | >3x average transaction |
-| Late Sync | -3 | Delayed bank verification |
-| Time Since Last Transaction | +2 | Successful previous txn |
+Example:
 
-### Zone Thresholds
-
-| Zone | Range | Limits | Risk |
-|------|-------|--------|------|
-| Green | 70-100 | ₹50k/day, 10 txn/day | Low |
-| Yellow | 40-69 | ₹10k/day, 3 txn/day | Medium |
-| Red | 0-39 | ₹2k/day, 1 txn/day | High |
-| Emergency | N/A | ₹100k, unlimited | Override |
-
----
-
-## 🤖 AI Decision Engine
-
-### Analysis Framework
-
-1. **Trust Score Evaluation**
-   - Confidence adjustment based on score
-   - Zone determination
-
-2. **Amount Validation**
-   - Check against zone limits
-   - Detect unusual amounts
-
-3. **Frequency Analysis**
-   - Count today's transactions
-   - Enforce frequency limits
-
-4. **Device Trust**
-   - Check device fingerprint
-   - Adjust for new devices
-
-5. **Pattern Analysis**
-   - Compare with historical data
-   - Flag anomalies
-
-6. **Fraud Detection**
-   - Check suspicious patterns
-   - Evaluate recent failures
-
-7. **Receiver Verification**
-   - Check if trusted person
-   - Flag new receivers
-
-8. **Emergency Override**
-   - Apply emergency limits
-   - Still check critical issues
-
-### Decision Rules
-
-```javascript
-Decision Logic:
-IF (trustScore < 30) → REVIEW
-IF (amount > limit && !emergency) → BLOCK
-IF (frequency > limit && !emergency) → REQUIRE_CONFIRMATION
-IF (unusual_pattern) → REQUIRE_CONFIRMATION
-IF (multiple_risks) → REVIEW
-ELSE → ALLOW
+```bash
+curl -X POST http://localhost:3000/api/analysis/ai-decision \
+  -H "Content-Type: application/json" \
+  -d '{"accountID":"ACC001","amount":90000}'
 ```
 
-### Confidence Calculation
+## Testing
 
-```
-Base: 95%
-- 10% if trust score 40-69
-- 20% if trust score <40
-- 5% if new device
-- 15% if unusual amount
-- Per risk factor: -5%
+There is no automated test suite. `test-emergency.js` is a manual smoke test that posts a sample emergency transaction:
+
+```bash
+npm start            # in one terminal
+node test-emergency.js   # in another; expects the server on port 3000
 ```
 
----
-
-## 🎫 Promise Token System
-
-### Token Structure
-
-```json
-{
-  "promiseID": "PRO-1S2K3J-ABC123",
-  "senderName": "User Name",
-  "receiverName": "Receiver Name",
-  "amount": 5000,
-  "mode": "normal|emergency|lend",
-  "timestamp": "2026-01-28T10:30:45Z",
-  "deviceSignature": "DEV1011223344",
-  "trustScore": 85,
-  "zone": "green",
-  "aiDecision": "ALLOW",
-  "aiConfidence": 95,
-  "status": "pending|synced|expired",
-  "expiryTime": "2026-02-28T10:30:45Z",
-  "syncedAt": "2026-01-28T15:30:45Z",
-  "retryCount": 0,
-  "emergency": false
-}
-```
-
-### Anti-Double-Spending
-
-- Unique Promise ID per transaction
-- Device signature verification
-- Timestamp recording
-- Immutable local record
-- Sync failure protection
-
----
-
-## 👤 Demo Credentials
-
-### Pre-loaded Test Account
+## Project structure
 
 ```
-Account ID: ACC001
-PIN: 1234
-Name: Demo User
-Trust Score: 85
-Transactions: 5 (including examples)
-```
-
-### Test Cases
-
-**Case 1: Normal Payment**
-- Amount: ₹5,000
-- Receiver: Friend 1
-- Expected: Immediate approval
-- Zone: Green
-
-**Case 2: Large Amount**
-- Amount: ₹50,000
-- Receiver: New Person
-- Expected: Confirmation required
-- Zone: Green
-
-**Case 3: Emergency Mode**
-- Amount: ₹100,000
-- Mode: Emergency
-- Expected: Override with post-sync check
-- Zone: Yellow
-
----
-
-## 📁 File Structure
-
-```
-offpay-ai/
-├── index.html              # Login & Registration
-├── dashboard.html          # Main Dashboard
-├── payment.html            # Payment Page
-├── history.html            # History & Sync
-├── server.js              # Node.js Backend
-├── package.json           # Dependencies
-├── README.md              # This file
-│
+offline-transaction/
+├── index.html          # login and sign-up
+├── dashboard.html      # trust score, quick actions, device monitor
+├── payment.html        # payment form, risk panel, promise token
+├── history.html        # history, filters, receipts, sync
 ├── static/
-│   ├── css/
-│   │   └── style.css      # Premium Dark Theme
-│   │
+│   ├── css/style.css
 │   └── js/
-│       ├── app.js         # Core App Logic
-│       ├── trust.js       # Trust Score System
-│       ├── ai.js          # AI Decision Engine
-│       ├── dashboard.js   # Dashboard Logic
-│       ├── payment.js     # Payment Logic
-│       └── history.js     # History Logic
+│       ├── app.js        # shared state, auth, helpers
+│       ├── ai.js         # rule-based risk check
+│       ├── trust.js      # baseline trust helpers
+│       ├── dashboard.js
+│       ├── payment.js
+│       └── history.js
+├── server.js           # optional Express mock API
+├── test-emergency.js   # manual API smoke test
+├── START.js            # prints a project overview to the console
+├── vercel.json
+└── package.json
 ```
 
----
+The many `*.md` files in the root are development notes written during the build and are not needed to run the project.
 
-## 🎨 Design Philosophy
+## Known limitations
 
-### Premium Banking Look
+- PINs and user records are stored unencrypted in `localStorage`; anyone with access to the browser can read or edit them, including the trust score.
+- The payment form validates the PIN format but does not compare it with the account PIN.
+- Trust zone thresholds differ between the front end (85 / 50) and the server (70 / 40).
+- The emergency API URL is hard-coded to `localhost:3000`, so it does not work on a static deployment.
 
-- **Dark Rich Theme**: Professional and modern
-- **Deep Navy Blues**: Trust and security
-- **Purple Accents**: AI intelligence
-- **Green/Yellow/Red Zones**: Clear risk indicators
-- **Smooth Animations**: Responsive feedback
-- **Glass Morphism**: Elevated cards with backdrop blur
+## Roadmap
 
-### User Experience
+- Replace the rule set with a model trained on transaction data, or keep the rules and make them configurable
+- Real cryptographic signing of promise tokens (for example Web Crypto with a per-device key pair)
+- Hash PINs and move accounts to the server with a persistent database
+- Use one source of truth for trust thresholds
+- Wire up split payments and lend-mode repayment tracking
+- Add automated tests for the risk rules and API
 
-- **Clear Hierarchy**: Important info prominent
-- **Progressive Disclosure**: Show info when needed
-- **Offline-First Messaging**: Always remind of offline status
-- **Instant Feedback**: Every action gets response
-- **Accessible Language**: Simple, clear explanations
-- **Visual Consistency**: Unified design system
+## Author
 
----
+Built by [Shreeya S](https://github.com/shreeyasriram10) with team CheckMates.
 
-## 🔒 Security Considerations
+## License
 
-### What's Protected
-✓ Local data encryption via browser storage
-✓ PIN never transmitted without SSL
-✓ Device fingerprinting for tracking
-✓ Promise token immutability
-✓ Transaction audit trail
-
-### What Requires Backend
-✗ Real bank authentication
-✗ SSL/HTTPS encryption
-✗ Multi-user session management
-✗ Permanent data persistence
-✗ Blockchain settlement
-✗ Real fraud detection ML
-
-### Production Deployment
-
-For production, add:
-1. Real HTTPS/SSL certificates
-2. Database encryption
-3. API key authentication
-4. Rate limiting
-5. DDoS protection
-6. Audit logging
-7. Compliance checks (KYC/AML)
-8. Real bank APIs
-
----
-
-## 🚀 Future Enhancements
-
-### Phase 2
-- [ ] Real bank API integration
-- [ ] SMS/Email notifications
-- [ ] Multi-language support
-- [ ] Blockchain settlement
-- [ ] Location-based trust adjustment
-- [ ] Peer witness confirmation system
-
-### Phase 3
-- [ ] Mobile app (React Native)
-- [ ] Machine learning fraud detection
-- [ ] Advanced analytics dashboard
-- [ ] Microfinance integration
-- [ ] Disaster zone special modes
-- [ ] Government portal integration
-
-### Phase 4
-- [ ] Cryptocurrency settlement
-- [ ] IoT device verification
-- [ ] Biometric authentication
-- [ ] Advanced compliance reporting
-- [ ] Multi-country support
-
----
-
-## 📊 How CHECKMATES OFFLINE is Different
-
-### Traditional Banking Apps
-❌ Require internet to make payments
-❌ High fees and transaction time
-❌ Rigid rules, no flexibility
-❌ Limited to formal banking hours
-
-### OFFPAY AI
-✅ Works completely offline
-✅ Minimal/no transaction fees
-✅ Dynamic AI-based trust system
-✅ Available 24/7/365
-✅ Transparent decision making
-✅ Built for emergencies
-✅ Focuses on common people
-✅ Ethical AI, not predatory
-
----
-
-## 🛡️ Security Vision
-
-**Our Commitment:**
-- Ethical AI that explains itself
-- Transparent decision-making process
-- Protection for vulnerable users
-- No hidden fees or charges
-- User data privacy prioritized
-- Fraud prevention, not punishment
-- Accessible to everyone
-
-**Ethical Principles:**
-1. **Transparency**: Users always know why decisions made
-2. **Fairness**: No discrimination, same rules for all
-3. **Privacy**: Data protected and never sold
-4. **Accessibility**: Works for everyone, offline-first
-5. **Safety**: Multiple security layers
-6. **Control**: Users manage their own trust profile
-
----
-
-## 📞 Support & Contact
-
-### Help & Documentation
-- Dashboard: See "How CHECKMATES OFFLINE Works" section
-- Tooltips: Hover over items for help
-- Demo Mode: Use pre-loaded account to explore
-- Payment Help: Read before making first transaction
-
-### Troubleshooting
-
-**Q: Lost my PIN**
-- A: Account data is in browser storage. Clear storage to reset.
-
-**Q: Why is transaction blocked?**
-- A: Check AI explanation panel for specific reasons.
-
-**Q: How to increase trust score?**
-- A: Make successful transactions and sync them.
-
-**Q: Can I use on mobile?**
-- A: Yes! Works on any modern browser (mobile/desktop/tablet).
-
-**Q: Is my data safe?**
-- A: All data stored locally in your browser. We never collect data.
-
----
-
-## 📄 License
-
-MIT License - Open Source
-Feel free to modify, deploy, and improve!
-
----
-
-## 👥 Credits
-
-**Built by:** CheckMates Team
-**For:** Disasters, Rural Areas, Emergency Situations
-**Powered by:** Ethical AI
-**Version:** 1.0.0
-**Last Updated:** January 28, 2026
-
----
-
-## 🌟 Get Started Now
-
-1. **Open** `index.html`
-2. **Create** your account
-3. **Make** your first payment
-4. **Experience** the future of offline payments
-
-**Remember:** This is a payment system for the people, by the people. Use responsibly. 🚀
-
----
-
-*CHECKMATES OFFLINE - Trust-Based Offline Payment System*
-*"When the internet goes down, trust goes up."*
-#   o f f l i n e - t r a n s a c t i o n 
-DONE BY CHECKMATES 
- 
- 
+License: not yet specified. (`package.json` lists MIT, but the repository has no LICENSE file.)
